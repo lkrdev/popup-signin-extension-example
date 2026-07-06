@@ -8,25 +8,25 @@ This repository shows how to handle this by redirecting the user to a Looker ext
 
 ```mermaid
 sequenceDiagram
-    participant Host as Host Web App (localhost:5173)
+    participant Host as Host Web App
     participant SDK as Looker Embed SDK
     participant Iframe as Embed Iframe
     participant Popup as Looker Spartan Popup
-    participant Ext as Looker Extension (localhost:8080)
+    participant Ext as Looker Extension
 
-    Host->>SDK: Initialize & attempt to embed Dashboard 1
+    Host->>SDK: Initialize & attempt to embed Dashboard
     SDK->>Iframe: Load Dashboard URL
     Note over Iframe: If user is NOT logged in,<br/>Looker redirects to Login page (SAMEORIGIN)
     Iframe--xHost: Handshake fails/times out
     Host->>Host: Show "Connect Looker Session" visual cue
-    Host->>Popup: Open window targeting /spartan/genai_extensions::popup-signin
+    Host->>Popup: Open window targeting "/spartan/<project_name>::<app_id>"
     Note over Popup: User logs in via Google/Okta/SailPoint in popup
     Popup->>Ext: Load Looker Extension
     Ext->>Host: window.top.opener.postMessage("LOOKER_AUTH_SUCCESS") (Optional/if permitted)
     Ext->>Popup: window.close()
     Host->>SDK: Polling connection check succeeds / receives postMessage
-    Host->>SDK: Trigger reload/retry of Dashboard 1 in main app
-    SDK->>Iframe: Reload Dashboard 1
+    Host->>SDK: Trigger reload/retry of Dashboard in main app
+    SDK->>Iframe: Reload Dashboard
     Note over Iframe: Session is active, connection succeeds!
 ```
 
