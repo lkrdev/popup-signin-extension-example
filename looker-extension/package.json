@@ -1,0 +1,26 @@
+{
+  "name": "looker-extension-create-url-as-me",
+  "version": "1.0.0",
+  "description": "Looker Extension using postMessage auth callback",
+  "main": "dist/bundle.js",
+  "scripts": {
+    "build": "webpack --mode=production",
+    "clean": "rm -rf dist",
+    "develop": "webpack serve --mode=development",
+    "start": "npm run develop"
+  },
+  "dependencies": {
+    "@looker/extension-sdk-react": "^26.10.0",
+    "react": "^17.0.2",
+    "react-dom": "^17.0.2"
+  },
+  "devDependencies": {
+    "@types/react": "^17.0.80",
+    "@types/react-dom": "^17.0.25",
+    "ts-loader": "^9.5.1",
+    "typescript": "^5.4.5",
+    "webpack": "^5.91.0",
+    "webpack-cli": "^5.1.4",
+    "webpack-dev-server": "^5.0.4"
+  }
+}
