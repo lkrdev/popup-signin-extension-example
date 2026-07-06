@@ -43,8 +43,8 @@ The `web-app/` directory contains a standalone React and TypeScript application 
 ### 1. Configure the Looker Instance
 To run the extension, your Looker instance must have the Extension Framework enabled.
 
-1.  Log in to your Looker instance (for example, `googledemo2.cloud.looker.com`).
-2.  Go to **Admin > Projects** and select or create a project named `genai_extensions`.
+1.  Log in to your Looker instance.
+2.  Go to **Admin > Projects** and select or create your project.
 3.  Add the [manifest.lkml](file:///usr/local/google/home/bryanweber/lkrdev/extension-redirect-create-url-as-me/looker-extension/manifest.lkml) file contents to your project's manifest:
     ```lookml
     application: popup-signin {
@@ -64,10 +64,10 @@ cp web-app/.env.example web-app/.env
 ```
 
 Define these variables in the `.env` file:
-- Set `VITE_LOOKER_URL` to your Looker instance URL (like `https://googledemo2.cloud.looker.com`).
-- Set `VITE_LOOKER_PROJECT` to the Looker project name (like `genai_extensions`).
+- Set `VITE_LOOKER_URL` to your Looker instance URL.
+- Set `VITE_LOOKER_PROJECT` to the Looker project name.
 - Set `VITE_LOOKER_APP_ID` to the extension application ID (`popup-signin`).
-- Set `VITE_DASHBOARD_ID` to the ID of the dashboard you want to load (like `1`).
+- Set `VITE_DASHBOARD_ID` to the ID of the dashboard you want to load.
 
 ---
 
