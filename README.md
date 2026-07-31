@@ -95,3 +95,28 @@ npm install
 npm run dev
 ```
 This starts the Vite dev server on `http://localhost:5173`. Open this URL in your browser.
+
+---
+
+## Deployment
+
+### Deploying the Host Web App to Google Cloud App Engine
+
+The host web app (`web-app/`) can be deployed to Google App Engine standard environment:
+
+1. **Build the Application**:
+   Generate the production static assets:
+   ```bash
+   cd web-app
+   npm run build
+   ```
+
+2. **Deploy using `gcloud`**:
+   Ensure you are authenticated to Google Cloud and have an active project set up. Deploy with:
+   ```bash
+   gcloud app deploy --project=<YOUR_GCP_PROJECT_ID>
+   ```
+   *Note: This utilizes the `web-app/app.yaml` configuration to serve the static built SPA.*
+
+3. **Update Looker Embed Domain Allowlist**:
+   Add the deployed App Engine URL (e.g., `https://<YOUR_GCP_PROJECT_ID>.as.r.appspot.com`) to the **Embedded Domain Allowlist** under **Admin > Embed** on your Looker instance.

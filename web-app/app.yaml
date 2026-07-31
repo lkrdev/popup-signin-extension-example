@@ -1,0 +1,14 @@
+runtime: python311
+instance_class: F1
+
+handlers:
+  # Serve static assets directly
+  - url: /assets
+    static_dir: dist/assets
+    secure: always
+
+  # Serve the index.html for all other URLs to support client routing (if any) and index
+  - url: /.*
+    static_files: dist/index.html
+    upload: dist/index.html
+    secure: always
