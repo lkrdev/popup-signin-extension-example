@@ -20,10 +20,20 @@ export const App: React.FC = () => {
         console.error('Failed to postMessage to window.opener', e)
       }
     }
-    // Try posting to window.top.opener
-    if (window.top && window.top.opener) {
+    
+    // Try posting to window.top.opener safely
+    let topOpener: Window | null = null
+    try {
+      if (window.top) {
+        topOpener = window.top.opener
+      }
+    } catch (e) {
+      console.warn('Cannot access window.top.opener due to cross-origin restrictions', e)
+    }
+
+    if (topOpener) {
       try {
-        window.top.opener.postMessage(message, '*')
+        topOpener.postMessage(message, '*')
       } catch (e) {
         console.error('Failed to postMessage to window.top.opener', e)
       }
@@ -33,7 +43,11 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (countdown <= 0) {
       try {
-        window.close()
+        if (window.top && window.top !== window) {
+          window.top.close()
+        } else {
+          window.close()
+        }
       } catch (e) {
         console.error('Failed to close popup window', e)
       }
