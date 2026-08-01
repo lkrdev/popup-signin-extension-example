@@ -1,20 +1,54 @@
 import { useEffect, useState, useRef } from 'react'
 import { LookerEmbedSDK } from '@looker/embed-sdk'
+import { checkLookerSession } from './utils/lookerAuth'
 
 export default function App() {
   const [authStatus, setAuthStatus] = useState<'idle' | 'checking' | 'unauthenticated' | 'authenticated'>('idle')
+  const [activeTab, setActiveTab] = useState<'home' | 'dashboard'>('home')
   const [error, setError] = useState<string | null>(null)
   const dashboardRef = useRef<HTMLDivElement>(null)
   const popupRef = useRef<Window | null>(null)
 
-  useEffect(() => {
-    // Initialize Looker Embed SDK
-    const lookerUrl = import.meta.env.VITE_LOOKER_URL
-    LookerEmbedSDK.init(lookerUrl)
-    setAuthStatus('checking')
-  }, [])
+  const lookerUrl = import.meta.env.VITE_LOOKER_URL
+  const lookerProject = import.meta.env.VITE_LOOKER_PROJECT
+  const lookerAppId = import.meta.env.VITE_LOOKER_APP_ID
+  const dashboardId = Number(import.meta.env.VITE_DASHBOARD_ID || 1)
 
-  // Auto-close popup when authenticated
+  const handleLoginClick = () => {
+    const width = 600
+    const height = 700
+    const left = window.screen.width / 2 - width / 2
+    const top = window.screen.height / 2 - height / 2
+    const authUrl = `${lookerUrl}/spartan/${lookerProject}::${lookerAppId}`
+
+    console.log('Opening Looker authentication popup at:', authUrl)
+    const popup = window.open(
+      authUrl,
+      'LookerAuthenticationPopup',
+      `width=${width},height=${height},top=${top},left=${left},resizable=yes,scrollbars=yes`
+    )
+    popupRef.current = popup
+    return popup
+  }
+
+  // 1. Initialize Looker Embed SDK & run silent session check on mount
+  useEffect(() => {
+    LookerEmbedSDK.init(lookerUrl)
+    
+    const silentCheck = async () => {
+      setAuthStatus('checking')
+      const isSessionActive = await checkLookerSession(lookerUrl)
+      if (isSessionActive) {
+        setAuthStatus('authenticated')
+      } else {
+        setAuthStatus('unauthenticated')
+      }
+    }
+    
+    silentCheck()
+  }, [lookerUrl])
+
+  // 2. Auto-close popup when authenticated
   useEffect(() => {
     if (authStatus === 'authenticated' && popupRef.current && !popupRef.current.closed) {
       console.log('User is authenticated, closing popup window...')
@@ -23,83 +57,12 @@ export default function App() {
     }
   }, [authStatus])
 
-  useEffect(() => {
-    if (authStatus !== 'checking') return
-
-    let active = true
-    setError(null)
-    let loaded = false
-
-    // Clear previous dashboard if any
-    if (dashboardRef.current) {
-      dashboardRef.current.innerHTML = ''
-    }
-
-    const loadDashboard = async () => {
-      try {
-        const dashboardId = Number(import.meta.env.VITE_DASHBOARD_ID || 1)
-        console.log(`Attempting to embed Looker Dashboard ${dashboardId}...`)
-        
-        // Create dashboard builder
-        const builder = LookerEmbedSDK.createDashboardWithId(dashboardId)
-          .appendTo(dashboardRef.current!)
-          .withClassName('looker-embed-iframe')
-          .withParams({
-            theme: 'dark'
-          })
-          .on('dashboard:loaded', () => {
-            console.log('dashboard:loaded event received!')
-            loaded = true
-          })
-
-        const dashboard = builder.build()
-
-        // Wait for connection handshake
-        await dashboard.connect()
-
-        // Wait up to 3 seconds for the dashboard:loaded event to confirm session is valid
-        await new Promise<void>((resolve, reject) => {
-          const checkLoaded = setInterval(() => {
-            if (loaded) {
-              clearInterval(checkLoaded)
-              resolve()
-            }
-          }, 100)
-
-          setTimeout(() => {
-            clearInterval(checkLoaded)
-            if (!loaded) {
-              reject(new Error('Dashboard load timed out (likely unauthenticated)'))
-            }
-          }, 3000)
-        })
-
-        if (active) {
-          console.log('Successfully connected and loaded Looker Dashboard!')
-          setAuthStatus('authenticated')
-        }
-      } catch (err: any) {
-        console.warn('Looker embedding connection failed:', err.message || err)
-        if (active) {
-          setAuthStatus('unauthenticated')
-          setError('Looker session is inactive. Please log in to view the dashboard.')
-        }
-      }
-    }
-
-    loadDashboard()
-
-    return () => {
-      active = false
-    }
-  }, [authStatus])
-
-  // Listen for authentication success message from the popup
+  // 3. Listen for authentication success message from the popup
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       if (event.data && event.data.status === 'LOOKER_AUTH_SUCCESS') {
         console.log('Received LOOKER_AUTH_SUCCESS message from popup!')
-        setAuthStatus('checking')
+        setAuthStatus('authenticated')
       }
     }
 
@@ -109,25 +72,67 @@ export default function App() {
     }
   }, [])
 
-  const handleLoginClick = () => {
-    const width = 600
-    const height = 700
-    const left = window.screen.width / 2 - width / 2
-    const top = window.screen.height / 2 - height / 2
+  // 4. Handle Tab Clicking with interactive pre-checks
+  const handleTabClick = async (tab: 'home' | 'dashboard') => {
+    setActiveTab(tab)
+    if (tab === 'dashboard') {
+      setAuthStatus('checking')
+      setError(null)
 
-    // Spartan route URL targets the extension directly (or simply /login)
-    const lookerUrl = import.meta.env.VITE_LOOKER_URL
-    const lookerProject = import.meta.env.VITE_LOOKER_PROJECT
-    const lookerAppId = import.meta.env.VITE_LOOKER_APP_ID
-    const authUrl = `${lookerUrl}/spartan/${lookerProject}::${lookerAppId}`
-
-    console.log('Opening Looker authentication popup at:', authUrl)
-    popupRef.current = window.open(
-      authUrl,
-      'LookerAuthenticationPopup',
-      `width=${width},height=${height},top=${top},left=${left},resizable=yes,scrollbars=yes`
-    )
+      // Perform a fresh check
+      const isSessionActive = await checkLookerSession(lookerUrl)
+      if (isSessionActive) {
+        setAuthStatus('authenticated')
+      } else {
+        setAuthStatus('unauthenticated')
+        // User gesture (click) is active, so we can launch the login popup safely!
+        const popup = handleLoginClick()
+        if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+          setError('Looker session is inactive. Pop-up window was blocked. Please click the button below to connect, or allow popups for this site.')
+        } else {
+          setError('Looker session is inactive. A sign-in window has been opened. Please complete sign-in to view the dashboard.')
+        }
+      }
+    }
   }
+
+  // 5. Render/Embed Looker Dashboard when authenticated and active tab is dashboard
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || activeTab !== 'dashboard') return
+
+    let active = true
+    if (dashboardRef.current) {
+      dashboardRef.current.innerHTML = ''
+    }
+
+    const loadDashboard = async () => {
+      try {
+        console.log(`Embedding Looker Dashboard ${dashboardId}...`)
+        const builder = LookerEmbedSDK.createDashboardWithId(dashboardId)
+          .appendTo(dashboardRef.current!)
+          .withClassName('looker-embed-iframe')
+          .withParams({
+            theme: 'dark'
+          })
+
+        const dashboard = builder.build()
+        await dashboard.connect()
+        console.log('Successfully connected and loaded Looker Dashboard!')
+      } catch (err: any) {
+        console.warn('Looker embedding connection failed:', err.message || err)
+        if (active) {
+          setAuthStatus('unauthenticated')
+          setError('Failed to connect to the Looker dashboard. Please try connecting your session again.')
+        }
+      }
+    }
+
+    loadDashboard()
+
+    return () => {
+      active = false
+    }
+  }, [authStatus, activeTab, dashboardId])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', width: '100vw', height: '100vh', boxSizing: 'border-box' }}>
@@ -141,32 +146,71 @@ export default function App() {
           borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
           background: 'rgba(11, 15, 25, 0.8)',
           backdropFilter: 'blur(8px)',
+          zIndex: 20
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div
-            style={{
-              width: '12px',
-              height: '12px',
-              borderRadius: '50%',
-              backgroundColor:
-                authStatus === 'authenticated'
-                  ? '#10b981'
-                  : authStatus === 'checking'
-                  ? '#fbbf24'
-                  : '#ef4444',
-              boxShadow: `0 0 10px ${
-                authStatus === 'authenticated'
-                  ? '#10b981'
-                  : authStatus === 'checking'
-                  ? '#fbbf24'
-                  : '#ef4444'
-              }`,
-            }}
-          />
-          <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 600 }} className="gradient-text">
-            Portal Looker Dashboard Viewer
-          </h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '24px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
+              style={{
+                width: '12px',
+                height: '12px',
+                borderRadius: '50%',
+                backgroundColor:
+                  authStatus === 'authenticated'
+                    ? '#10b981'
+                    : authStatus === 'checking'
+                    ? '#fbbf24'
+                    : '#ef4444',
+                boxShadow: `0 0 10px ${
+                  authStatus === 'authenticated'
+                    ? '#10b981'
+                    : authStatus === 'checking'
+                    ? '#fbbf24'
+                    : '#ef4444'
+                }`,
+              }}
+            />
+            <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 600 }} className="gradient-text">
+              Portal Looker Viewer
+            </h2>
+          </div>
+
+          {/* Tabs */}
+          <nav style={{ display: 'flex', gap: '8px' }}>
+            <button
+              onClick={() => handleTabClick('home')}
+              className={activeTab === 'home' ? 'gradient-btn' : 'glass-btn'}
+              style={{
+                padding: '6px 16px',
+                borderRadius: '6px',
+                fontSize: '0.9rem',
+                fontWeight: 500,
+                cursor: 'pointer',
+                border: 'none',
+                background: activeTab === 'home' ? undefined : 'rgba(255,255,255,0.05)',
+                color: '#fff'
+              }}
+            >
+              Home
+            </button>
+            <button
+              onClick={() => handleTabClick('dashboard')}
+              className={activeTab === 'dashboard' ? 'gradient-btn' : 'glass-btn'}
+              style={{
+                padding: '6px 16px',
+                borderRadius: '6px',
+                fontSize: '0.9rem',
+                fontWeight: 500,
+                cursor: 'pointer',
+                border: 'none',
+                background: activeTab === 'dashboard' ? undefined : 'rgba(255,255,255,0.05)',
+                color: '#fff'
+              }}
+            >
+              Dashboard
+            </button>
+          </nav>
         </div>
 
         <div>
@@ -179,15 +223,29 @@ export default function App() {
             <span style={{ fontSize: '0.875rem', color: '#10b981', fontWeight: 500 }}>Session Active</span>
           )}
           {authStatus === 'checking' && (
-            <span style={{ fontSize: '0.875rem', color: '#fbbf24', fontWeight: 500 }}>Connecting...</span>
+            <span style={{ fontSize: '0.875rem', color: '#fbbf24', fontWeight: 500 }}>Checking session...</span>
           )}
         </div>
       </header>
 
       {/* Main Content */}
       <main style={{ flex: 1, position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}>
+        {/* Welcome Screen on Home Tab */}
+        {activeTab === 'home' && (
+          <div className="glass-panel" style={{ maxWidth: '600px', width: '90%', padding: '40px', textAlign: 'center' }}>
+            <h1 className="gradient-text" style={{ fontSize: '2.5rem', margin: '0 0 16px 0', fontWeight: 800 }}>Welcome to the Portal</h1>
+            <p style={{ color: '#9ca3af', fontSize: '1.1rem', lineHeight: 1.6, margin: '0 0 32px 0' }}>
+              This portal demonstrates secure SSO embedding of Looker dashboards.
+              Authentication status is monitored seamlessly in the background.
+            </p>
+            <button className="gradient-btn" onClick={() => handleTabClick('dashboard')} style={{ padding: '12px 32px', borderRadius: '10px', fontSize: '1.1rem' }}>
+              Go to Dashboard
+            </button>
+          </div>
+        )}
+
         {/* Loading Overlay */}
-        {authStatus === 'checking' && (
+        {activeTab === 'dashboard' && authStatus === 'checking' && (
           <div
             style={{
               position: 'absolute',
@@ -224,7 +282,7 @@ export default function App() {
         )}
 
         {/* Login Prompt Panel */}
-        {authStatus === 'unauthenticated' && (
+        {activeTab === 'dashboard' && authStatus === 'unauthenticated' && (
           <div
             className="glass-panel"
             style={{
@@ -266,16 +324,18 @@ export default function App() {
         )}
 
         {/* Looker Embed Container */}
-        <div
-          id="looker-dashboard-container"
-          ref={dashboardRef}
-          style={{
-            width: '100%',
-            height: '100%',
-            backgroundColor: '#090d16',
-            display: authStatus === 'authenticated' ? 'block' : 'none',
-          }}
-        />
+        {activeTab === 'dashboard' && (
+          <div
+            id="looker-dashboard-container"
+            ref={dashboardRef}
+            style={{
+              width: '100%',
+              height: '100%',
+              backgroundColor: '#090d16',
+              display: authStatus === 'authenticated' ? 'block' : 'none',
+            }}
+          />
+        )}
       </main>
 
       {/* Global CSS Inject */}
