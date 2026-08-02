@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
 import { LookerEmbedSDK } from '@looker/embed-sdk'
-import { checkLookerSession } from './utils/lookerAuth'
 
 export default function App() {
   const [authStatus, setAuthStatus] = useState<'idle' | 'checking' | 'unauthenticated' | 'authenticated'>('idle')
@@ -31,22 +30,96 @@ export default function App() {
     return popup
   }
 
-  // 1. Initialize Looker Embed SDK & run silent session check on mount
+  // 1. Run silent background check on mount using a plain hidden iframe pointing to Spartan
   useEffect(() => {
     LookerEmbedSDK.init(lookerUrl)
-    
-    const silentCheck = async () => {
-      setAuthStatus('checking')
-      const isSessionActive = await checkLookerSession(lookerUrl)
+    setAuthStatus('checking')
+    const controller = new AbortController()
+
+    const checkSession = () => {
+      return new Promise<boolean>((resolve) => {
+        let resolved = false
+        const iframe = document.createElement('iframe')
+        let timeoutId: ReturnType<typeof setTimeout> | null = null
+
+        const cleanup = () => {
+          window.removeEventListener('message', handleMessage)
+          if (timeoutId) {
+            clearTimeout(timeoutId)
+          }
+          if (iframe.parentNode) {
+            iframe.parentNode.removeChild(iframe)
+          }
+          controller.signal.removeEventListener('abort', handleAbort)
+        }
+
+        const handleAbort = () => {
+          console.log('[Looker Auth Check] Session check aborted by caller.')
+          if (!resolved) {
+            resolved = true
+            cleanup()
+            resolve(false)
+          }
+        }
+
+        controller.signal.addEventListener('abort', handleAbort)
+
+        const handleMessage = (event: MessageEvent) => {
+          if (event.data && event.data.status === 'LOOKER_AUTH_SUCCESS') {
+            console.log('[Looker Auth Check] Received active session confirmation from hidden iframe.')
+            if (!resolved) {
+              resolved = true
+              cleanup()
+              resolve(true)
+            }
+          }
+        }
+
+        window.addEventListener('message', handleMessage)
+
+        console.log('[Looker Auth Check] Starting background session check via Spartan iframe...')
+
+        // Style iframe off-screen
+        iframe.style.position = 'absolute'
+        iframe.style.width = '1px'
+        iframe.style.height = '1px'
+        iframe.style.opacity = '0'
+        iframe.style.pointerEvents = 'none'
+        iframe.style.left = '-9999px'
+        iframe.style.top = '-9999px'
+        iframe.style.border = 'none'
+
+        iframe.src = `${lookerUrl}/embed/extensions/${lookerProject}::${lookerAppId}`
+        document.body.appendChild(iframe)
+
+        // Timeout fallback: if unauthenticated, Looker redirects to /login which is blocked by X-Frame-Options
+        timeoutId = setTimeout(() => {
+          if (!resolved) {
+            console.log('[Looker Auth Check] Hidden iframe check timed out. Assuming session inactive.')
+            resolved = true
+            cleanup()
+            resolve(false)
+          }
+        }, 3000)
+      })
+    }
+
+    const runCheck = async () => {
+      const isSessionActive = await checkSession()
+      if (controller.signal.aborted) return
       if (isSessionActive) {
         setAuthStatus('authenticated')
       } else {
         setAuthStatus('unauthenticated')
       }
     }
-    
-    silentCheck()
-  }, [lookerUrl])
+
+    runCheck()
+
+    return () => {
+      controller.abort()
+    }
+  }, [lookerUrl, lookerProject, lookerAppId])
 
   // 2. Auto-close popup when authenticated
   useEffect(() => {
@@ -70,28 +143,20 @@ export default function App() {
     return () => {
       window.removeEventListener('message', handleMessage)
     }
-  }, [])
+  }, [lookerUrl])
 
-  // 4. Handle Tab Clicking with interactive pre-checks
-  const handleTabClick = async (tab: 'home' | 'dashboard') => {
+  // 4. Handle Tab Clicking (popup triggers synchronously to bypass blocker if unauthenticated)
+  const handleTabClick = (tab: 'home' | 'dashboard') => {
     setActiveTab(tab)
     if (tab === 'dashboard') {
-      setAuthStatus('checking')
-      setError(null)
-
-      // Perform a fresh check
-      const isSessionActive = await checkLookerSession(lookerUrl)
-      if (isSessionActive) {
-        setAuthStatus('authenticated')
+      if (authStatus === 'unauthenticated') {
+        // Trigger popup synchronously inside click handler to bypass popup blockers
+        handleLoginClick()
+        setError('Looker session is inactive. A login window has been opened.')
+      } else if (authStatus === 'idle' || authStatus === 'checking') {
+        setError('Checking Looker session. Please wait...')
       } else {
-        setAuthStatus('unauthenticated')
-        // User gesture (click) is active, so we can launch the login popup safely!
-        const popup = handleLoginClick()
-        if (!popup || popup.closed || typeof popup.closed === 'undefined') {
-          setError('Looker session is inactive. Pop-up window was blocked. Please click the button below to connect, or allow popups for this site.')
-        } else {
-          setError('Looker session is inactive. A sign-in window has been opened. Please complete sign-in to view the dashboard.')
-        }
+        setError(null)
       }
     }
   }

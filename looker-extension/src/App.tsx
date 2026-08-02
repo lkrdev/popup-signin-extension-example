@@ -12,12 +12,30 @@ export const App: React.FC = () => {
 
     const message = { status: 'LOOKER_AUTH_SUCCESS' }
     
-    // Try posting to window.opener
+    // Try posting to window.opener (for popup flow)
     if (window.opener) {
       try {
         window.opener.postMessage(message, '*')
       } catch (e) {
         console.error('Failed to postMessage to window.opener', e)
+      }
+    }
+    
+    // Try posting to window.parent safely (for iframe check flow)
+    if (window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage(message, '*')
+      } catch (e) {
+        console.error('Failed to postMessage to window.parent', e)
+      }
+    }
+
+    // Try posting to window.top safely (for nested iframe check flow)
+    if (window.top && window.top !== window) {
+      try {
+        window.top.postMessage(message, '*')
+      } catch (e) {
+        console.error('Failed to postMessage to window.top', e)
       }
     }
     
